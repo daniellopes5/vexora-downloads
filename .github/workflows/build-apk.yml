@@ -1,24 +1,40 @@
 name: Build VEXORA Android
 on: [workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: {node-version: 20}
+        with: {node-version: 22}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
+      - uses: android-actions/setup-android@v3
+      - run: yes | sdkmanager --licenses >/dev/null || true
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.30.5" "ndk;27.1.12297006"
       - run: unzip -o vexora-mobile-0.1.9-source.zip -d app-src
       - run: npm install --no-audit --no-fund
         working-directory: app-src
-      - run: npx expo prebuild --platform android --no-install
+      - run: npx expo prebuild --platform android --no-install --clean
         working-directory: app-src
-      - run: sed -i 's/edgeToEdgeEnabled=true/edgeToEdgeEnabled=false/' android/gradle.properties
+        env: {CI: "1"}
+      - run: |
+          sed -i 's/edgeToEdgeEnabled=true/edgeToEdgeEnabled=false/' android/gradle.properties
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8/' android/gradle.properties || echo 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8' >> android/gradle.properties
+          chmod +x android/gradlew
         working-directory: app-src
-      - run: ./gradlew assembleRelease -x lint
+      - run: ./gradlew assembleRelease -x lint -PreactNativeArchitectures=arm64-v8a --stacktrace --no-daemon 2>&1 | tee ../../gradle.log; test ${PIPESTATUS[0]} -eq 0
         working-directory: app-src/android
+      - run: cp app-src/android/app/build/outputs/apk/release/*.apk VEXORA-Android-0.1.9.apk && ls -lh VEXORA-Android-0.1.9.apk
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: VEXORA-Android-0.1.9
-          path: app-src/android/app/build/outputs/apk/release/*.apk
+          path: |
+            VEXORA-Android-0.1.9.apk
+            gradle.log
+          if-no-files-found: ignore
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release view v0.1.9 >/dev/null 2>&1 || gh release create v0.1.9 --title "VEXORA Android 0.1.9" --notes "APK direto, sem zip."; gh release upload v0.1.9 VEXORA-Android-0.1.9.apk --clobber
