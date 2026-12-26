@@ -1,0 +1,28 @@
+name: Build VEXORA Windows
+on: [workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: Expand-Archive -Force vexora-desktop-0.1.6-source.zip app-src
+      - run: npm install --no-audit --no-fund
+        working-directory: app-src
+      - run: npx electron-builder --win --x64 --publish never
+        working-directory: app-src
+      - run: |
+          $exe = Get-ChildItem app-src/release -Filter *.exe | Select-Object -First 1
+          Copy-Item $exe.FullName VEXORA-Setup-0.1.6.exe
+          Get-Item VEXORA-Setup-0.1.6.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VEXORA-Windows-0.1.6
+          path: VEXORA-Setup-0.1.6.exe
+          if-no-files-found: ignore
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release view v0.1.6 2>$null; if ($LASTEXITCODE -ne 0) { gh release create v0.1.6 --title "VEXORA Windows 0.1.6" --notes "Instalador direto, sem zip." }; gh release upload v0.1.6 VEXORA-Setup-0.1.6.exe --clobber
